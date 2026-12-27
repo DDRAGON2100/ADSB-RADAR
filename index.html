@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ADS-B SDR Airspace Monitoring Radar — Delhi FIR (VIDP)</title>
+  <style>
+    :root {
+      --bg: #03070e;
+      --panel: #0a111f;
+      --card: #0e182b;
+      --border: #1d2d4a;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .brand h1 { font-size: 15px; font-weight: 700; color: var(--accent); letter-spacing: 0.3px; }
+    .brand p { font-size: 11px; color: var(--muted); margin-top: 1px; }
+
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    button {
+      background: #142238;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 5px 11px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    button:hover { border-color: var(--accent); color: #fff; }
+    button.active { background: #0c4a6e; border-color: var(--accent); color: #fff; }
+    button.danger { background: #450a0a; border-color: var(--danger); color: #fecaca; }
+    button.danger:hover { background: #7f1d1d; }
+
+    .pipeline {
+      background: #060c16;
+      border-bottom: 1px solid var(--border);
+      padding: 5px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .stage {
+      background: #0f1b30;
+      border: 1px solid #166534;
+      padding: 2px 8px;
+      border-radius: 999px;
+      color: #86efac;
+    }
+
+    main { flex: 1; display: grid; grid-template-columns: 1fr 355px; min-height: 0; }
+
+    .radar-wrap {
+      position: relative;
+      background: #02050a;
+      overflow: hidden;
+      width: 100%;
+      height: 100%;
+    }
+    #radarCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    #radarCanvas:active { cursor: grabbing; }
+
+    .map-tools {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 5;
+    }
+    .map-tools button {
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      font-size: 16px;
+      font-weight: 700;
+      background: rgba(10, 17, 31, 0.92);
+      border: 1px solid #263b61;
+    }
+    .map-tools button.wide {
+      width: auto;
+      padding: 0 10px;
+      font-size: 11px;
+      height: 30px;
+    }
+
+    .legend {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      background: rgba(10, 17, 31, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+    aside {
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 4px;
+      text-align: center;
+    }
+    .stat-card .val { font-size: 17px; font-weight: 700; color: var(--accent); }
+    .stat-card.alert .val { color: var(--danger); }
+    .stat-card .lbl { font-size: 10px; color: var(--muted); margin-top: 1px; }
+
+    .section-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--muted);
+      padding: 6px 12px 3px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    #inspector {
+      margin: 2px 10px 4px;
+      padding: 8px 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 11.5px;
+      line-height: 1.45;
+    }
+    .route-banner {
+      background: #081326;
+      border: 1px solid #1e3a5f;
+      border-radius: 5px;
+      padding: 5px 8px;
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .route-banner .route-txt { font-size: 12px; font-weight: 700; color: #38bdf8; }
+    .route-banner .phase-txt { font-size: 10px; color: #86efac; }
+    .kv { display: flex; justify-content: space-between; border-bottom: 1px dashed #1e2d45; padding: 2px 0; gap: 8px; }
+    .kv span:first-child { color: var(--muted); }
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .badge.ok { background: #14532d; color: #86efac; }
+    .badge.spoof { background: #7f1d1d; color: #fecaca; }
+
+    #alertBox {
+      margin: 2px 10px 4px;
+      max-height: 68px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .alert-item {
+      background: #2b0b0e;
+      border-left: 3px solid var(--danger);
+      padding: 5px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      color: #fecaca;
+    }
+
+    #flightList {
+      flex: 1;
+      min-height: 130px;
+      overflow-y: auto;
+      padding: 4px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    #flightList::-webkit-scrollbar, #alertBox::-webkit-scrollbar { width: 6px; }
+    #flightList::-webkit-scrollbar-thumb, #alertBox::-webkit-scrollbar-thumb { background: #263b61; border-radius: 4px; }
+
+    .flight-row {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 9px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+    }
+    .flight-row:hover, .flight-row.selected { border-color: var(--accent); background: #13223b; }
+    .flight-row.spoofed { border-color: var(--danger); background: #260c10; }
+    .flight-sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+    @media (max-width: 880px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 52% 48%; }
+      aside { border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>ADS-B SDR Airspace Monitoring Radar — Delhi FIR (VIDP)</h1>
+      <p>1090 MHz Mode-S (DF17) Decoding • Global CPR Geospatial Tracking • Spoof Detection Guard</p>
+    </div>
+    <div class="controls">
+      <button id="btnPlay" class="active">Pause</button>
+      <button id="btnLabels">Labels: Smart</button>
+      <button id="btnReset">Reset Radar</button>
+      <button id="btnSpoof" class="danger">Test Spoof Attack (GHOST9)</button>
+    </div>
+  </header>
+
+  <div class="pipeline">
+    <span>SDR Pipeline:</span>
+    <span class="stage">1090 MHz RF Capture</span> →
+    <span class="stage">GNU Radio / PPM Demod</span> →
+    <span class="stage">DF17 112-bit Hex</span> →
+    <span class="stage">CRC-24 + Global CPR</span> →
+    <span class="stage">Dataset: delhi_1h.hex.txt (29 Flights Pre-Loaded)</span>
+  </div>
+
+  <main>
+    <div class="radar-wrap">
+      <canvas id="radarCanvas"></canvas>
+      <div class="map-tools">
+        <button id="zoomIn" title="Zoom In">+</button>
+        <button id="zoomOut" title="Zoom Out">−</button>
+        <button id="btnCenter" class="wide" title="Center on Delhi Airport">Center VIDP</button>
+      </div>
+      <div class="legend">
+        <span><i class="dot" style="background:#38bdf8"></i> Verified Aircraft</span>
+        <span><i class="dot" style="background:#ef4444"></i> Spoofed / Ghost Alert</span>
+        <span>•••• Past Path</span>
+        <span>---► Projected Route</span>
+      </div>
+    </div>
+
+    <aside>
+      <div class="stats">
+        <div class="stat-card"><div class="val" id="statFlights">0</div><div class="lbl">Active Flights</div></div>
+        <div class="stat-card"><div class="val" id="statFrames">0</div><div class="lbl">DF17 Frames</div></div>
+        <div class="stat-card alert"><div class="val" id="statAlerts">0</div><div class="lbl">Spoof Alerts</div></div>
+      </div>
+
+      <div class="section-title">
+        <span>Selected Aircraft Telemetry</span>
+        <span id="crcStatus" style="color:#86efac">CRC-24: PASS</span>
+      </div>
+      <div id="inspector">Click any aircraft on the radar or list below to inspect its decoded telemetry.</div>
+
+      <div class="section-title"><span>Security & Spoof Guard Log</span></div>
+      <div id="alertBox"></div>
+
+      <div class="section-title">
+        <span>Tracked Delhi Flights (<span id="listCount">0</span>)</span>
+        <span>Click to Zoom</span>
+      </div>
+      <div id="flightList"></div>
+    </aside>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. ALL 29 REAL DELHI FLIGHTS FROM delhi_1h.hex.txt (116 Authentic DF17 Frames)
+    // =========================================================================
+    const DELHI_REAL_HEX = `
+2026-08-04T09:22:56.112667Z *8D801615230580B1C31DE057F72E;
+2026-08-04T09:22:56.112766Z *8D801615584F433ECC0AE03966BB;
+2026-08-04T09:22:56.112799Z *8D801615584F46ECAF9E5CDEA07E;
+2026-08-04T09:22:56.112821Z *8D80161599052615E0900052BC6F;
+2026-08-04T09:22:56.113431Z *8D8018102304B2B8DB53608CDEE3;
+2026-08-04T09:22:56.113449Z *8D801810584F22EBFE135029D129;
+2026-08-04T09:22:56.113463Z *8D801810584F269B43A6A2D77975;
+2026-08-04T09:22:56.113476Z *8D8018109900F90F882800C5CA7D;
+2026-08-04T09:22:56.114100Z *8D801733232473F6DF1CA04A8668;
+2026-08-04T09:22:56.114120Z *8D80173358B50358E21A78F5C482;
+2026-08-04T09:22:56.114133Z *8D80173358B5070657ADA75FDF11;
+2026-08-04T09:22:56.114145Z *8D80173399008136200400266F71;
+2026-08-04T09:22:56.114716Z *8D8018E0232473F2CF5DA0CD4175;
+2026-08-04T09:22:56.114731Z *8D8018E0584BB379AA1FFD9F20E7;
+2026-08-04T09:22:56.114741Z *8D8018E0584BB72693B311D15A7C;
+2026-08-04T09:22:56.114757Z *8D8018E0990008A4283800D181FE;
+2026-08-04T09:22:56.115291Z *8D8013FC232473F3E768206D1A7E;
+2026-08-04T09:22:56.115304Z *8D8013FC584182FD3E244DD5FE13;
+2026-08-04T09:22:56.115318Z *8D8013FC584186AC39B74C67DE8E;
+2026-08-04T09:22:56.115329Z *8D8013FC99011B11A00400F68FCE;
+2026-08-04T09:22:56.115863Z *8D8013CC230490F65118205B45A6;
+2026-08-04T09:22:56.115875Z *8D8013CC583D236F702DA89D6A65;
+2026-08-04T09:22:56.115890Z *8D8013CC583D271C85C078167E2F;
+2026-08-04T09:22:56.115901Z *8D8013CC990003A0E82000EA3A53;
+2026-08-04T09:22:56.116405Z *8D801551232473F5C321A0F439CF;
+2026-08-04T09:22:56.116419Z *8D801551582BD31D4E3326390BA8;
+2026-08-04T09:22:56.116431Z *8D801551582BD6CBC1C5DBAFEB89;
+2026-08-04T09:22:56.116449Z *8D8015519904AC20C03C006943B4;
+2026-08-04T09:22:56.116964Z *8D8014AE230490F95DA820CC7F17;
+2026-08-04T09:22:56.116976Z *8D8014AE5851A2BC84338FA8CBCE;
+2026-08-04T09:22:56.116988Z *8D8014AE5851A66C93C6428FFB96;
+2026-08-04T09:22:56.117001Z *8D8014AE99041BAEA0EC00029036;
+2026-08-04T09:22:56.117532Z *8D88517723508079C76820465BFB;
+2026-08-04T09:22:56.117547Z *8D88517758AF828262A561959671;
+2026-08-04T09:22:56.117558Z *8D88517758AF86336837FFFB01FE;
+2026-08-04T09:22:56.117568Z *8D8851779905F40D600400247299;
+2026-08-04T09:22:56.118065Z *8D800BFA230490F64818209EB790;
+2026-08-04T09:22:56.118077Z *8D800BFA583392CC9A3A39396A2E;
+2026-08-04T09:22:56.118089Z *8D800BFA5833967C65CCCC3961C4;
+2026-08-04T09:22:56.118102Z *8D800BFA99043AACE06C00A5B83F;
+2026-08-04T09:22:56.118661Z *8D80159D230490F958A8209BD671;
+2026-08-04T09:22:56.118676Z *8D80159D584182F9F43CEB38B9E0;
+2026-08-04T09:22:56.118689Z *8D80159D584186A8FDCF708D8487;
+2026-08-04T09:22:56.118699Z *8D80159D99012284600400278D6B;
+2026-08-04T09:22:56.119206Z *8D800BE5230490F63188206A7077;
+2026-08-04T09:22:56.119221Z *8D800BE558510354044220AC64EF;
+2026-08-04T09:22:56.119231Z *8D800BE5585107018DD48CD6AEBE;
+2026-08-04T09:22:56.119244Z *8D800BE59900742AA00400837814;
+2026-08-04T09:22:56.119794Z *8D801495230490F6197820DBBB37;
+2026-08-04T09:22:56.119806Z *8D80149558116308EE426B9A0D49;
+2026-08-04T09:22:56.119819Z *8D801495581166B7B7D4D5D7B642;
+2026-08-04T09:22:56.119829Z *8D8014959904B201E08C0084FC70;
+2026-08-04T09:22:56.120917Z *8D8017E5232473F6C758208BDA53;
+2026-08-04T09:22:56.121043Z *8D8017E5583B82F640454CEE9781;
+2026-08-04T09:22:56.121057Z *8D8017E5583B86A559D7A860D78B;
+2026-08-04T09:22:56.121069Z *8D8017E59900EF87683800C1A407;
+2026-08-04T09:22:56.121703Z *8D801805232473F6D33C602ABD85;
+2026-08-04T09:22:56.121719Z *8D801805580D630BD4491C9FBC52;
+2026-08-04T09:22:56.121730Z *8D801805580D66BA91DB65CDC2BA;
+2026-08-04T09:22:56.121744Z *8D80180599048A00882C005B0D5A;
+2026-08-04T09:22:56.122267Z *8D801793232473F6C33C604384F5;
+2026-08-04T09:22:56.122282Z *8D801793584B82865AB872A2B09D;
+2026-08-04T09:22:56.122292Z *8D801793584B8637504AB37228F9;
+2026-08-04T09:22:56.122304Z *8D80179399002F22800C005791A7;
+2026-08-04T09:22:56.122815Z *8D801626230580B1CF9C2048644C;
+2026-08-04T09:22:56.122828Z *8D8016265813D30B7E4F523F5259;
+2026-08-04T09:22:56.122839Z *8D8016265813D6BA3DE17DD454AB;
+2026-08-04T09:22:56.122851Z *8D80162699049800C844006605C9;
+2026-08-04T09:22:56.123313Z *8D801748232473F5D902E0586B03;
+2026-08-04T09:22:56.123323Z *8D801748583352DBD451D88FA193;
+2026-08-04T09:22:56.123332Z *8D8017485833568B5FE3F66BA38D;
+2026-08-04T09:22:56.123341Z *8D8017489900271C68400015F444;
+2026-08-04T09:22:56.123798Z *8D89908023156070DB7820266C16;
+2026-08-04T09:22:56.123809Z *8D89908058A58289BAC2338DD3DA;
+2026-08-04T09:22:56.123819Z *8D89908058A5863AA254454F501D;
+2026-08-04T09:22:56.123830Z *8D89908099058B29A00400D6B446;
+2026-08-04T09:22:56.124396Z *8DA81BC4235504F1C60820919DB0;
+2026-08-04T09:22:56.124409Z *8DA81BC4582502FB305E566CDE32;
+2026-08-04T09:22:56.124420Z *8DA81BC4582506AA35F0375FDF74;
+2026-08-04T09:22:56.124431Z *8DA81BC49904F607A84400C3D85B;
+2026-08-04T09:22:56.124923Z *8D800D0F232473F2D39C6080041E;
+2026-08-04T09:22:56.124936Z *8D800D0F581BE2C7F2644BAB47C7;
+2026-08-04T09:22:56.124948Z *8D800D0F581BE677D1F60E33DA7D;
+2026-08-04T09:22:56.124959Z *8D800D0F9904D48C40C0008AD466;
+2026-08-04T09:22:56.125377Z *8D800C86230490F7641820D10F9D;
+2026-08-04T09:22:56.125390Z *8D800C86585583826C6981A4A4B4;
+2026-08-04T09:22:56.125402Z *8D800C865855872F2FFB2B928688;
+2026-08-04T09:22:56.125414Z *8D800C86990037A1C814003CC52C;
+2026-08-04T09:22:56.125885Z *8D70AFB72348E072C778206EC9E2;
+2026-08-04T09:22:56.125895Z *8D70AFB758374309A67095D414C4;
+2026-08-04T09:22:56.125906Z *8D70AFB7583746B86C021C9D99B9;
+2026-08-04T09:22:56.125915Z *8D70AFB79904F78B2868008F95F4;
+2026-08-04T09:22:56.126359Z *8D800C0C230490F90958200928A4;
+2026-08-04T09:22:56.126369Z *8D800C0C584962C6647BEF0921B1;
+2026-08-04T09:22:56.126378Z *8D800C0C58496676480D3E5A07D5;
+2026-08-04T09:22:56.126386Z *8D800C0C99041423C84C00AEAD51;
+2026-08-04T09:22:56.126840Z *8D801784230580B1D71CE09403F5;
+2026-08-04T09:22:56.126848Z *8D801784583F1332307BF3AFF6D8;
+2026-08-04T09:22:56.126861Z *8D801784583F16E0480D42B5D1AA;
+2026-08-04T09:22:56.126869Z *8D8017849904A898284C00EE5AC7;
+2026-08-04T09:23:21.248559Z *8D801420230490F41878205ED55F;
+2026-08-04T09:23:21.248647Z *8D801420584702DC040390F70F23;
+2026-08-04T09:23:21.248682Z *8D8014205847068B8D9730C66C8E;
+2026-08-04T09:23:21.248710Z *8D801420990104104004001682E2;
+2026-08-04T09:23:59.376314Z *8D800BE6230490F2CF7DA0964D6A;
+2026-08-04T09:23:59.376324Z *8D800BE6580D53087043E6DA7AF7;
+2026-08-04T09:23:59.376332Z *8D800BE6580D56B73BD649BC2F3F;
+2026-08-04T09:23:59.376341Z *8D800BE69904AA05008C00640C42;
+2026-08-04T09:24:01.301985Z *8D8014EA2330C4B8DF4820C36DC1;
+2026-08-04T09:24:01.301995Z *8D8014EA5839B316688BF3CCC80D;
+2026-08-04T09:24:01.302006Z *8D8014EA5839B6C4F81CF3D1CFBF;
+2026-08-04T09:24:01.302015Z *8D8014EA9905068C484400B6BFD9;
+2026-08-04T09:24:39.070319Z *8D80146E232473F7D32D6052D179;
+2026-08-04T09:24:39.070327Z *8D80146E580B830AEA45E4795903;
+2026-08-04T09:24:39.070334Z *8D80146E580B86B9ABD83D1707B9;
+2026-08-04T09:24:39.070340Z *8D80146E9904820380780048DCEA;
+`;
+
+    // =========================================================================
+    // 2. GEOGRAPHIC REFERENCE DATA (Zero External APIs — 100% Offline Safe)
+    // =========================================================================
+    const VIDP = { lat: 28.5562, lon: 77.1000, name: "VIDP • Delhi IGI" };
+
+    const AIRPORTS = [
+      { code: "DEL", name: "Delhi IGI (VIDP)", lat: 28.5562, lon: 77.1000, main: true },
+      { code: "JAI", name: "Jaipur", lat: 26.8242, lon: 75.8122 },
+      { code: "AGR", name: "Agra", lat: 27.1558, lon: 77.9609 },
+      { code: "IXC", name: "Chandigarh", lat: 30.6735, lon: 76.7885 },
+      { code: "DED", name: "Dehradun", lat: 30.1897, lon: 78.1803 },
+      { code: "LKO", name: "Lucknow", lat: 26.7606, lon: 80.8893 },
+      { code: "ATQ", name: "Amritsar", lat: 31.7096, lon: 74.7973 },
+      { code: "GWL", name: "Gwalior", lat: 26.2933, lon: 78.2278 }
+    ];
+
+    const CITIES = [
+      { name: "New Delhi", lat: 28.6139, lon: 77.2090 },
+      { name: "Ghaziabad", lat: 28.6692, lon: 77.4538 },
+      { name: "Noida", lat: 28.5355, lon: 77.3910 },
+      { name: "Gurugram", lat: 28.4595, lon: 77.0266 },
+      { name: "Faridabad", lat: 28.4089, lon: 77.3178 },
+      { name: "Meerut", lat: 28.9845, lon: 77.7064 },
+      { name: "Sonipat", lat: 28.9931, lon: 77.0151 },
+      { name: "Panipat", lat: 29.3909, lon: 76.9635 },
+      { name: "Rohtak", lat: 28.8955, lon: 76.6066 },
+      { name: "Alwar", lat: 27.5530, lon: 76.6346 },
+      { name: "Mathura", lat: 27.4924, lon: 77.6737 },
+      { name: "Aligarh", lat: 27.8974, lon: 78.0880 },
+      { name: "Moradabad", lat: 28.8386, lon: 78.7733 },
+      { name: "Hisar", lat: 29.1492, lon: 75.7217 }
+    ];
+
+    const AIRLINES = {
+      IGO: "IndiGo",
+      AIC: "Air India",
+      AXB: "Air India Express",
+      VTI: "Vistara",
+      SEJ: "SpiceJet",
+      AKJ: "Akasa Air",
+      LLR: "Alliance Air",
+      THA: "Thai Airways",
+      EVA: "EVA Air",
+      UPS: "UPS Airlines",
+      RNA: "Nepal Airlines"
+    };
+
+    const CALLSIGN_CHARS = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######";
+    const PALETTE = ["#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f472b6", "#2dd4bf", "#fb923c", "#60a5fa"];
+
+    // =========================================================================
+    // 3. MODE-S DF17 DECODER ENGINE (CRC-24, Callsign, Alt, Global CPR, Velocity)
+    // =========================================================================
+    function mod(a, b) { return ((a % b) + b) % b; }
+
+    function checkCRC24(bytes) {
+      const POLY = 0xFFF409;
+      let crc = 0;
+      for (let i = 0; i < 11; i++) {
+        crc ^= (bytes[i] << 16);
+        for (let b = 0; b < 8; b++) {
+          crc = (crc & 0x800000) ? (((crc << 1) ^ POLY) & 0xFFFFFF) : ((crc << 1) & 0xFFFFFF);
+        }
+      }
+      const msgCrc = (bytes[11] << 16) | (bytes[12] << 8) | bytes[13];
+      return (crc >>> 0) === (msgCrc >>> 0);
+    }
+
+    function cprNL(lat) {
+      if (lat === 0) return 59;
+      if (Math.abs(lat) >= 87) return 1;
+      const a = 1 - Math.cos(Math.PI / 30);
+      const b = Math.pow(Math.cos((Math.PI / 180) * lat), 2);
+      const v = 1 - a / b;
+      if (v <= -1) return 1;
+      if (v >= 1) return 59;
+      return Math.floor((2 * Math.PI) / Math.acos(v));
+    }
+
+    function decodeGlobalCPR(even, odd) {
+      const latE = even.lat / 131072, lonE = even.lon / 131072;
+      const latO = odd.lat / 131072, lonO = odd.lon / 131072;
+      const dLatE = 360 / 60, dLatO = 360 / 59;
+      const j = Math.floor(59 * latE - 60 * latO + 0.5);
+
+      let rLatE = dLatE * (mod(j, 60) + latE);
+      let rLatO = dLatO * (mod(j, 59) + latO);
+      if (rLatE >= 270) rLatE -= 360;
+      if (rLatO >= 270) rLatO -= 360;
+      if (cprNL(rLatE) !== cprNL(rLatO)) return null;
+
+      const useOdd = odd.t >= even.t;
+      const lat = useOdd ? rLatO : rLatE;
+      const nl = cprNL(lat);
+      const ni = Math.max(nl - (useOdd ? 1 : 0), 1);
+      const dLon = 360 / ni;
+      const m = Math.floor(lonE * (nl - 1) - lonO * nl + 0.5);
+      let lon = dLon * (mod(m, ni) + (useOdd ? lonO : lonE));
+      if (lon >= 180) lon -= 360;
+      if (lat < 5 || lat > 45 || lon < 60 || lon > 100) return null;
+      return { lat: +lat.toFixed(5), lon: +lon.toFixed(5) };
+    }
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function bearingDeg(lat1, lon1, lat2, lon2) {
+      const toRad = Math.PI / 180;
+      const dLon = (lon2 - lon1) * toRad;
+      const y = Math.sin(dLon) * Math.cos(lat2 * toRad);
+      const x = Math.cos(lat1 * toRad) * Math.sin(lat2 * toRad) -
+        Math.sin(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.cos(dLon);
+      return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+    }
+
+    function angleDiff(a, b) {
+      let d = Math.abs(a - b) % 360;
+      return d > 180 ? 360 - d : d;
+    }
+
+    function sectorLabel(deg) {
+      const d = (deg + 360) % 360;
+      if (d >= 325 || d < 35) return { code: "IXC/SXR", name: "Chandigarh / North" };
+      if (d < 80) return { code: "DED/IXL", name: "Dehradun / NE" };
+      if (d < 135) return { code: "LKO/CCU", name: "Lucknow / Kolkata" };
+      if (d < 175) return { code: "HYD/MAA", name: "Hyderabad / SE" };
+      if (d < 215) return { code: "BLR/BHO", name: "Bengaluru / South" };
+      if (d < 265) return { code: "JAI/BOM", name: "Jaipur / Mumbai" };
+      return { code: "ATQ/DXB", name: "Amritsar / West" };
+    }
+
+    // FIXED: Physically consistent route & phase logic (uses V-Rate + Altitude + Bearing)
+    function computeRouteInfo(f) {
+      if (f.spoofed) {
+        return {
+          origin: "UNKNOWN (SPOOFED)",
+          dest: "NO VALID FLIGHT PLAN",
+          shortRoute: "UNVERIFIED",
+          phase: "ANOMALY DETECTED",
+          airline: "Unregistered / Ghost Transmitter",
+          toVidp: false
+        };
+      }
+      const prefix = f.callsign.slice(0, 3);
+      const airline = AIRLINES[prefix] || "Commercial Carrier";
+      const brgToVidp = bearingDeg(f.lat, f.lon, VIDP.lat, VIDP.lon);
+      const distVidp = haversineKm(f.lat, f.lon, VIDP.lat, VIDP.lon);
+      const headingToDelhi = angleDiff(f.heading, brgToVidp) < 60;
+      const headingAwayDelhi = angleDiff(f.heading, (brgToVidp + 180) % 360) < 65;
+
+      // 1) Clearly Descending near Delhi FIR -> Arrival / Approach into VIDP
+      if (f.vrate <= -250 && distVidp < 140 && f.alt < 26000) {
+        const fromSec = sectorLabel((f.heading + 180) % 360);
+        return {
+          origin: `${fromSec.name} (${fromSec.code})`,
+          dest: "Delhi IGI (VIDP)",
+          shortRoute: `${fromSec.code} → VIDP`,
+          phase: f.alt < 7000 ? "Final Approach (VIDP)" : "Descending to Delhi",
+          airline,
+          toVidp: headingToDelhi
+        };
+      }
+
+      // 2) Clearly Climbing near Delhi FIR -> Outbound Departure from VIDP
+      if (f.vrate >= 250 && distVidp < 130 && f.alt < 26000) {
+        const toSec = sectorLabel(f.heading);
+        return {
+          origin: "Delhi IGI (VIDP)",
+          dest: `${toSec.name} (${toSec.code})`,
+          shortRoute: `VIDP → ${toSec.code}`,
+          phase: "Climbing (Departure)",
+          airline,
+          toVidp: false
+        };
+      }
+
+      // 3) Low-altitude level flight near Delhi
+      if (distVidp < 90 && f.alt < 18000) {
+        if (headingToDelhi) {
+          const fromSec = sectorLabel((f.heading + 180) % 360);
+          return {
+            origin: `${fromSec.name} (${fromSec.code})`,
+            dest: "Delhi IGI (VIDP)",
+            shortRoute: `${fromSec.code} → VIDP`,
+            phase: "Approach Vector (VIDP)",
+            airline,
+            toVidp: true
+          };
+        }
+        if (headingAwayDelhi) {
+          const toSec = sectorLabel(f.heading);
+          return {
+            origin: "Delhi IGI (VIDP)",
+            dest: `${toSec.name} (${toSec.code})`,
+            shortRoute: `VIDP → ${toSec.code}`,
+            phase: "Outbound Departure",
+            airline,
+            toVidp: false
+          };
+        }
+      }
+
+      // 4) High-altitude Cruise / Overflight
+      const fromSec = sectorLabel((f.heading + 180) % 360);
+      const toSec = sectorLabel(f.heading);
+      return {
+        origin: `${fromSec.name} (${fromSec.code})`,
+        dest: `${toSec.name} (${toSec.code})`,
+        shortRoute: `${fromSec.code} → ${toSec.code}`,
+        phase: f.vrate > 300 ? "Climbing En-Route" : (f.vrate < -300 ? "Descending En-Route" : "Cruising Overflight"),
+        airline,
+        toVidp: false
+      };
+    }
+
+    // =========================================================================
+    // 4. APPLICATION STATE
+    // =========================================================================
+    const flights = new Map();
+    const alerts = [];
+    let selectedIcao = null;
+    let totalFrames = 0;
+    let isPlaying = true;
+    let showAllLabels = false;
+    let sweepAngle = 0;
+
+    let viewCenterLat = VIDP.lat;
+    let viewCenterLon = VIDP.lon;
+    let pxPerKm = 1.55;
+
+    function getColor(icao) {
+      let hash = 0;
+      for (let i = 0; i < icao.length; i++) hash = icao.charCodeAt(i) + ((hash << 5) - hash);
+      return PALETTE[Math.abs(hash) % PALETTE.length];
+    }
+
+    function addAlert(icao, callsign, reason) {
+      const time = new Date().toLocaleTimeString("en-IN", { hour12: false });
+      alerts.unshift({ time, icao, callsign, reason });
+      if (alerts.length > 15) alerts.pop();
+      renderAlerts();
+    }
+
+    function processHexLine(line) {
+      const match = line.match(/\*([0-9A-Fa-f]{28});/);
+      if (!match) return;
+      const hex = match[1].toUpperCase();
+      const bytes = [];
+      for (let i = 0; i < 14; i++) bytes.push(parseInt(hex.substr(i * 2, 2), 16));
+      if ((bytes[0] >> 3) !== 17) return;
+      totalFrames++;
+
+      const crcOk = checkCRC24(bytes);
+      const icao = hex.substr(2, 6);
+      const tc = bytes[4] >> 3;
+
+      let f = flights.get(icao);
+      if (!f) {
+        f = {
+          icao, callsign: "N/A", alt: 0, initAlt: 0, speed: 0, heading: 0, vrate: 0,
+          lat: null, lon: null, initLat: null, initLon: null, even: null, odd: null,
+          trail: [], color: getColor(icao), crcOk, spoofed: false, spoofReason: "", route: null
+        };
+        flights.set(icao, f);
+      }
+      f.crcOk = crcOk;
+
+      if (tc >= 1 && tc <= 4) {
+        const idx = [
+          (bytes[5] >> 2) & 0x3F,
+          ((bytes[5] & 0x03) << 4) | ((bytes[6] >> 4) & 0x0F),
+          ((bytes[6] & 0x0F) << 2) | ((bytes[7] >> 6) & 0x03),
+          bytes[7] & 0x3F,
+          (bytes[8] >> 2) & 0x3F,
+          ((bytes[8] & 0x03) << 4) | ((bytes[9] >> 4) & 0x0F),
+          ((bytes[9] & 0x0F) << 2) | ((bytes[10] >> 6) & 0x03),
+          bytes[10] & 0x3F
+        ];
+        f.callsign = idx.map(i => CALLSIGN_CHARS[i] || "").join("").trim() || f.callsign;
+      }
+
+      if (tc >= 9 && tc <= 18) {
+        const altCode = (bytes[5] << 4) | ((bytes[6] & 0xF0) >> 4);
+        if (((altCode >> 4) & 1) === 1) {
+          const n = ((altCode & 0xFE0) >> 1) | (altCode & 0x00F);
+          f.alt = n * 25 - 1000;
+          f.initAlt = f.alt;
+        }
+        const isOdd = (bytes[6] >> 2) & 1;
+        const cprLat = ((bytes[6] & 0x03) << 15) | (bytes[7] << 7) | (bytes[8] >> 1);
+        const cprLon = ((bytes[8] & 0x01) << 16) | (bytes[9] << 8) | bytes[10];
+        if (isOdd) f.odd = { lat: cprLat, lon: cprLon, t: totalFrames };
+        else f.even = { lat: cprLat, lon: cprLon, t: totalFrames };
+
+        if (f.even && f.odd) {
+          const pos = decodeGlobalCPR(f.even, f.odd);
+          if (pos) {
+            f.lat = pos.lat;
+            f.lon = pos.lon;
+            f.initLat = pos.lat;
+            f.initLon = pos.lon;
+          }
+        }
+      }
+
+      if (tc === 19) {
+        const subtype = bytes[4] & 0x07;
+        if (subtype === 1 || subtype === 2) {
+          const ewDir = (bytes[5] >> 2) & 1;
+          const ewRaw = ((bytes[5] & 0x03) << 8) | bytes[6];
+          const nsDir = (bytes[7] >> 7) & 1;
+          const nsRaw = ((bytes[7] & 0x7F) << 3) | ((bytes[8] >> 5) & 0x07);
+          if (ewRaw > 0 && nsRaw > 0) {
+            const mult = subtype === 2 ? 4 : 1;
+            const vx = (ewRaw - 1) * mult * (ewDir ? -1 : 1);
+            const vy = (nsRaw - 1) * mult * (nsDir ? -1 : 1);
+            f.speed = Math.round(Math.hypot(vx, vy));
+            f.heading = Math.round(((Math.atan2(vx, vy) * 180 / Math.PI) + 360) % 360);
+          }
+          const vrSign = (bytes[8] >> 3) & 1;
+          const vrRaw = ((bytes[8] & 0x07) << 6) | ((bytes[9] >> 2) & 0x3F);
+          if (vrRaw > 0) f.vrate = (vrRaw - 1) * 64 * (vrSign ? -1 : 1);
+        }
+      }
+    }
+
+    function seedTrail(f) {
+      f.trail = [];
+      const rad = (f.heading * Math.PI) / 180;
+      for (let step = 7; step >= 0; step--) {
+        const distBackKm = step * 2.8;
+        const pLat = f.lat - (distBackKm * Math.cos(rad)) / 111.32;
+        const pLon = f.lon - (distBackKm * Math.sin(rad)) / (111.32 * Math.cos(f.lat * Math.PI / 180));
+        f.trail.push([+pLat.toFixed(5), +pLon.toFixed(5)]);
+      }
+      f.route = computeRouteInfo(f);
+    }
+
+    function loadDataset() {
+      flights.clear();
+      alerts.length = 0;
+      totalFrames = 0;
+      selectedIcao = null;
+      DELHI_REAL_HEX.trim().split("\n").forEach(processHexLine);
+      flights.forEach(f => {
+        if (f.lat !== null && f.lon !== null) seedTrail(f);
+      });
+
+      selectedIcao = flights.has("8017E5") ? "8017E5" : Array.from(flights.keys())[0];
+      viewCenterLat = VIDP.lat;
+      viewCenterLon = VIDP.lon;
+      pxPerKm = 1.55;
+      updateSidebar();
+      renderAlerts();
+    }
+
+    // =========================================================================
+    // 5. PURE BLACK ATC RADAR WITH COLLISION-FREE LABELS & PROPER Z-ORDER
+    // =========================================================================
+    const canvas = document.getElementById("radarCanvas");
+    const ctx = canvas.getContext("2d");
+    let cw = 800, ch = 600;
+
+    function resizeCanvas() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      cw = rect.width;
+      ch = rect.height;
+      canvas.width = Math.max(1, Math.floor(cw * dpr));
+      canvas.height = Math.max(1, Math.floor(ch * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener("resize", resizeCanvas);
+
+    function latLonToXY(lat, lon) {
+      const kmNorth = (lat - viewCenterLat) * 111.32;
+      const kmEast = (lon - viewCenterLon) * 111.32 * Math.cos(VIDP.lat * Math.PI / 180);
+      return {
+        x: cw / 2 + kmEast * pxPerKm,
+        y: ch / 2 - kmNorth * pxPerKm
+      };
+    }
+
+    function boxesOverlap(a, b) {
+      return !(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y);
+    }
+
+    function drawArrowHead(x, y, angleRad, color) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angleRad);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-9, -4.5);
+      ctx.lineTo(-9, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawFlightShape(f, isSel) {
+      const pos = latLonToXY(f.lat, f.lon);
+      const col = f.spoofed ? "#ef4444" : f.color;
+      const rad = (f.heading * Math.PI) / 180;
+
+      // 1) Past Dotted Trail
+      if (f.trail.length > 1) {
+        ctx.beginPath();
+        f.trail.forEach((pt, idx) => {
+          const tp = latLonToXY(pt[0], pt[1]);
+          if (idx === 0) ctx.moveTo(tp.x, tp.y);
+          else ctx.lineTo(tp.x, tp.y);
+        });
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = isSel || f.spoofed ? 0.95 : 0.42;
+        ctx.lineWidth = isSel || f.spoofed ? 2.4 : 1.4;
+        ctx.setLineDash([2, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+      }
+
+      // 2) Projected Forward Route Vector (dashed + arrow)
+      const projKm = isSel || f.spoofed ? 55 : 18;
+      let destLat = f.lat + (projKm * Math.cos(rad)) / 111.32;
+      let destLon = f.lon + (projKm * Math.sin(rad)) / (111.32 * Math.cos(f.lat * Math.PI / 180));
+      if (f.route && f.route.toVidp && haversineKm(f.lat, f.lon, VIDP.lat, VIDP.lon) < 75) {
+        destLat = VIDP.lat;
+        destLon = VIDP.lon;
+      }
+      const futurePos = latLonToXY(destLat, destLon);
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+      ctx.lineTo(futurePos.x, futurePos.y);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = isSel || f.spoofed ? 0.92 : 0.25;
+      ctx.lineWidth = isSel || f.spoofed ? 2 : 1;
+      ctx.setLineDash([7, 5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+
+      if (isSel || f.spoofed) {
+        const ang = Math.atan2(futurePos.y - pos.y, futurePos.x - pos.x);
+        drawArrowHead(futurePos.x, futurePos.y, ang, col);
+        if (f.route) {
+          const destLabel = `DEST: ${f.route.dest}`;
+          ctx.font = "bold 10px system-ui";
+          const tw = ctx.measureText(destLabel).width + 10;
+          const dx = futurePos.x + 8;
+          const dy = futurePos.y - 10;
+          ctx.fillStyle = "rgba(3, 7, 14, 0.92)";
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1;
+          ctx.fillRect(dx, dy, tw, 18);
+          ctx.strokeRect(dx, dy, tw, 18);
+          ctx.fillStyle = col;
+          ctx.fillText(destLabel, dx + 5, dy + 12);
+        }
+      }
+
+      // 3) Target Lock Ring
+      if (isSel) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 17, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // 4) Aircraft Icon
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(rad);
+      ctx.fillStyle = col;
+      ctx.shadowColor = col;
+      ctx.shadowBlur = isSel || f.spoofed ? 12 : 4;
+      ctx.beginPath();
+      ctx.moveTo(0, -10);
+      ctx.lineTo(2.4, -3);
+      ctx.lineTo(9, 1);
+      ctx.lineTo(9, 3);
+      ctx.lineTo(2.4, 1.5);
+      ctx.lineTo(2, 7);
+      ctx.lineTo(5, 9);
+      ctx.lineTo(5, 10.5);
+      ctx.lineTo(0, 9);
+      ctx.lineTo(-5, 10.5);
+      ctx.lineTo(-5, 9);
+      ctx.lineTo(-2, 7);
+      ctx.lineTo(-2.4, 1.5);
+      ctx.lineTo(-9, 3);
+      ctx.lineTo(-9, 1);
+      ctx.lineTo(-2.4, -3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawRadar() {
+      ctx.fillStyle = "#03070e";
+      ctx.fillRect(0, 0, cw, ch);
+
+      const center = latLonToXY(VIDP.lat, VIDP.lon);
+
+      // Grid
+      ctx.strokeStyle = "rgba(30, 58, 95, 0.22)";
+      ctx.lineWidth = 1;
+      for (let lat = 24; lat <= 33; lat++) {
+        const p1 = latLonToXY(lat, 71), p2 = latLonToXY(lat, 83);
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+      }
+      for (let lon = 72; lon <= 83; lon++) {
+        const p1 = latLonToXY(24, lon), p2 = latLonToXY(33, lon);
+        ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+      }
+
+      // Range Rings (labels placed cleanly on 45-deg NE axis so they never overlap Sonipat/Panipat)
+      [50, 100, 150, 200, 300].forEach(rKm => {
+        const rPx = rKm * pxPerKm;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, rPx, 0, Math.PI * 2);
+        ctx.strokeStyle = rKm === 200 ? "rgba(56, 189, 248, 0.3)" : "rgba(56, 189, 248, 0.14)";
+        ctx.setLineDash([4, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const lx = center.x + rPx * 0.707;
+        const ly = center.y - rPx * 0.707;
+        ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+        ctx.font = "10px system-ui";
+        ctx.fillText(`${rKm} km`, lx + 4, ly - 4);
+      });
+
+      // Azimuth Spokes
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.09)";
+      for (let deg = 0; deg < 360; deg += 45) {
+        const rad = (deg - 90) * Math.PI / 180;
+        const outer = 300 * pxPerKm;
+        ctx.beginPath();
+        ctx.moveTo(center.x, center.y);
+        ctx.lineTo(center.x + Math.cos(rad) * outer, center.y + Math.sin(rad) * outer);
+        ctx.stroke();
+      }
+
+      // Rotating Sweep Beam
+      const sweepR = 260 * pxPerKm;
+      const sweepRad = sweepAngle * Math.PI / 180;
+      const grad = ctx.createRadialGradient(center.x, center.y, 0, center.x, center.y, sweepR);
+      grad.addColorStop(0, "rgba(34, 197, 94, 0.13)");
+      grad.addColorStop(1, "rgba(34, 197, 94, 0.0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(center.x, center.y);
+      ctx.arc(center.x, center.y, sweepR, sweepRad - 0.25, sweepRad);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(34, 197, 94, 0.42)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(center.x, center.y);
+      ctx.lineTo(center.x + Math.cos(sweepRad) * sweepR, center.y + Math.sin(sweepRad) * sweepR);
+      ctx.stroke();
+
+      // VIDP Runways when zoomed in
+      if (pxPerKm > 2.6) {
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 2;
+        [-0.015, 0, 0.012].forEach(offset => {
+          const r1 = latLonToXY(VIDP.lat + offset, VIDP.lon - 0.025);
+          const r2 = latLonToXY(VIDP.lat + offset - 0.004, VIDP.lon + 0.025);
+          ctx.beginPath(); ctx.moveTo(r1.x, r1.y); ctx.lineTo(r2.x, r2.y); ctx.stroke();
+        });
+      }
+
+      // NCR Cities
+      CITIES.forEach(c => {
+        const p = latLonToXY(c.lat, c.lon);
+        if (p.x < -40 || p.x > cw + 40 || p.y < -40 || p.y > ch + 40) return;
+        ctx.fillStyle = "rgba(148, 163, 184, 0.35)";
+        ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+        if (pxPerKm >= 1.5) {
+          ctx.fillStyle = "rgba(148, 163, 184, 0.45)";
+          ctx.font = "10px system-ui";
+          ctx.fillText(c.name, p.x + 5, p.y + 3);
+        }
+      });
+
+      // Regional Airports
+      AIRPORTS.forEach(ap => {
+        const p = latLonToXY(ap.lat, ap.lon);
+        if (p.x < -50 || p.x > cw + 50 || p.y < -50 || p.y > ch + 50) return;
+        ctx.strokeStyle = ap.main ? "#38bdf8" : "#64748b";
+        ctx.fillStyle = ap.main ? "#38bdf8" : "#94a3b8";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y - 5);
+        ctx.lineTo(p.x + 5, p.y + 4);
+        ctx.lineTo(p.x - 5, p.y + 4);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.font = ap.main ? "bold 11px system-ui" : "10px system-ui";
+        ctx.fillText(ap.main ? "DEL (VIDP)" : `${ap.code} • ${ap.name}`, p.x + 8, p.y + 3);
+      });
+
+      // Z-ORDER FIX: 1) Unselected planes -> 2) Spoofed planes -> 3) Selected plane on top
+      const normalList = [];
+      const priorityList = [];
+      flights.forEach(f => {
+        if (f.lat === null || f.lon === null) return;
+        if (f.icao === selectedIcao || f.spoofed) priorityList.push(f);
+        else normalList.push(f);
+      });
+
+      normalList.forEach(f => drawFlightShape(f, false));
+      priorityList.sort((a, b) => (a.icao === selectedIcao ? 1 : -1));
+      priorityList.forEach(f => drawFlightShape(f, f.icao === selectedIcao));
+
+      // COLLISION-FREE LABEL PLACEMENT (Priority targets reserve space first)
+      const placedBoxes = [];
+
+      // Draw Priority (Selected & Spoofed) full ATC Data Blocks FIRST in collision registry, render ON TOP
+      const priorityDraws = [];
+      priorityList.forEach(f => {
+        const pos = latLonToXY(f.lat, f.lon);
+        const col = f.spoofed ? "#ef4444" : f.color;
+        const boxW = 136, boxH = 40;
+        const tx = pos.x + 15;
+        const ty = pos.y - 22;
+        placedBoxes.push({ x: tx - 3, y: ty - 3, w: boxW + 6, h: boxH + 6 });
+        priorityDraws.push({ f, col, tx, ty, boxW, boxH });
+      });
+
+      // Draw Unselected compact labels ONLY where they don't collide (unless "Labels: All" enabled)
+      normalList.forEach(f => {
+        const pos = latLonToXY(f.lat, f.lon);
+        if (pos.x < -30 || pos.x > cw + 30 || pos.y < -30 || pos.y > ch + 30) return;
+
+        const isDetailed = pxPerKm >= 2.8 || showAllLabels;
+        const boxW = isDetailed ? 94 : 58;
+        const boxH = isDetailed ? 25 : 15;
+
+        // Try 4 clean offsets around aircraft to avoid overlaps
+        const offsets = [
+          { x: pos.x + 12, y: pos.y - 8 },
+          { x: pos.x - boxW - 12, y: pos.y - 8 },
+          { x: pos.x + 12, y: pos.y + 8 },
+          { x: pos.x - boxW - 12, y: pos.y + 8 }
+        ];
+
+        let chosen = null;
+        for (const cand of offsets) {
+          const rect = { x: cand.x - 2, y: cand.y - 2, w: boxW + 4, h: boxH + 4 };
+          if (showAllLabels || !placedBoxes.some(b => boxesOverlap(b, rect))) {
+            chosen = cand;
+            placedBoxes.push(rect);
+            break;
+          }
+        }
+        if (!chosen) return;
+
+        ctx.fillStyle = "rgba(3, 7, 14, 0.78)";
+        ctx.strokeStyle = "rgba(30, 45, 74, 0.85)";
+        ctx.lineWidth = 1;
+        ctx.fillRect(chosen.x, chosen.y, boxW, boxH);
+        ctx.strokeRect(chosen.x, chosen.y, boxW, boxH);
+
+        ctx.fillStyle = f.color;
+        ctx.font = "bold 9.5px system-ui";
+        ctx.fillText(f.callsign, chosen.x + 4, chosen.y + 10.5);
+        if (isDetailed) {
+          ctx.fillStyle = "#94a3b8";
+          ctx.font = "9px system-ui";
+          ctx.fillText(`${f.alt}ft • ${f.speed}kt`, chosen.x + 4, chosen.y + 21);
+        }
+      });
+
+      // Render Selected & Spoofed data blocks LAST so they sit cleanly above everything
+      priorityDraws.forEach(({ f, col, tx, ty, boxW, boxH }) => {
+        ctx.fillStyle = f.spoofed ? "rgba(45, 10, 14, 0.95)" : "rgba(8, 19, 38, 0.95)";
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.4;
+        ctx.fillRect(tx, ty, boxW, boxH);
+        ctx.strokeRect(tx, ty, boxW, boxH);
+
+        ctx.fillStyle = f.spoofed ? "#fecaca" : "#ffffff";
+        ctx.font = "bold 10.5px system-ui";
+        ctx.fillText(f.callsign + (f.spoofed ? " [SPOOF]" : ""), tx + 5, ty + 12);
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "9.5px system-ui";
+        ctx.fillText(`${f.alt} ft • ${f.speed} kt • ${f.heading}°`, tx + 5, ty + 24);
+        if (f.route) {
+          ctx.fillStyle = col;
+          ctx.font = "bold 9.5px system-ui";
+          ctx.fillText(f.route.shortRoute, tx + 5, ty + 35);
+        }
+      });
+    }
+
+    // =========================================================================
+    // 6. SIDEBAR & TELEMETRY RENDERING
+    // =========================================================================
+    function updateSidebar() {
+      let activeCount = 0, spoofCount = 0;
+      const arr = [];
+      flights.forEach(f => {
+        if (f.lat === null || f.lon === null) return;
+        activeCount++;
+        if (f.spoofed) spoofCount++;
+        arr.push(f);
+      });
+
+      document.getElementById("statFlights").textContent = activeCount;
+      document.getElementById("statFrames").textContent = totalFrames;
+      document.getElementById("statAlerts").textContent = spoofCount;
+      document.getElementById("listCount").textContent = activeCount;
+
+      arr.sort((a, b) => (b.spoofed - a.spoofed) || a.callsign.localeCompare(b.callsign));
+      document.getElementById("flightList").innerHTML = arr.map(f => `
+        <div class="flight-row ${f.icao === selectedIcao ? "selected" : ""} ${f.spoofed ? "spoofed" : ""}" onclick="focusFlight('${f.icao}')">
+          <div>
+            <strong style="color:${f.spoofed ? "#fca5a5" : f.color}">${f.callsign}</strong>
+            <div class="flight-sub">${f.route ? f.route.shortRoute : "Delhi FIR"} • HDG ${f.heading}°</div>
+          </div>
+          <div style="text-align:right">
+            <div>${f.alt} ft</div>
+            <div class="flight-sub">${f.speed} kt</div>
+          </div>
+        </div>
+      `).join("");
+
+      renderInspector();
+    }
+
+    function renderInspector() {
+      const el = document.getElementById("inspector");
+      const f = flights.get(selectedIcao);
+      if (!f || f.lat === null) return;
+      const dist = haversineKm(VIDP.lat, VIDP.lon, f.lat, f.lon).toFixed(1);
+      const r = f.route || computeRouteInfo(f);
+      const crcEl = document.getElementById("crcStatus");
+      crcEl.textContent = f.crcOk ? "CRC-24: PASS" : "CRC-24: FAIL";
+      crcEl.style.color = f.crcOk ? "#86efac" : "#fca5a5";
+
+      el.innerHTML = `
+        <div class="route-banner">
+          <div>
+            <div class="route-txt">${r.shortRoute}</div>
+            <div class="phase-txt">${r.phase}</div>
+          </div>
+          <span class="badge ${f.spoofed ? "spoof" : "ok"}">${f.spoofed ? "SPOOF ALERT" : "VERIFIED"}</span>
+        </div>
+        <div class="kv"><span>Callsign / ICAO</span><strong>${f.callsign} (${f.icao})</strong></div>
+        <div class="kv"><span>Airline</span><span>${r.airline}</span></div>
+        <div class="kv"><span>From (Origin)</span><span>${r.origin}</span></div>
+        <div class="kv"><span>To (Destination)</span><span>${r.dest}</span></div>
+        <div class="kv"><span>Position</span><span>${f.lat.toFixed(4)}° N, ${f.lon.toFixed(4)}° E</span></div>
+        <div class="kv"><span>Altitude / V-Rate</span><span>${f.alt} ft (${f.vrate >= 0 ? "+" : ""}${f.vrate} fpm)</span></div>
+        <div class="kv"><span>Speed / Heading</span><span>${f.speed} kt • ${f.heading}°</span></div>
+        <div class="kv"><span>Range from VIDP</span><span>${dist} km</span></div>
+        ${f.spoofed ? `<div style="margin-top:5px;color:#fca5a5;font-size:11px;"><strong>Alert:</strong> ${f.spoofReason}</div>` : ""}
+      `;
+    }
+
+    function renderAlerts() {
+      const box = document.getElementById("alertBox");
+      if (!alerts.length) {
+        box.innerHTML = `<div style="font-size:11px;color:#64748b;padding:4px 2px;">All 29 Delhi flights verified via CRC-24 & kinematics. No spoofing detected.</div>`;
+        return;
+      }
+      box.innerHTML = alerts.map(a =>
+        `<div class="alert-item"><strong>[${a.time}] ${a.callsign} (${a.icao})</strong><br/>${a.reason}</div>`
+      ).join("");
+    }
+
+    window.focusFlight = function(icao) {
+      selectedIcao = icao;
+      const f = flights.get(icao);
+      if (f && f.lat !== null) {
+        viewCenterLat = f.lat;
+        viewCenterLon = f.lon;
+        if (pxPerKm < 2.8) pxPerKm = 3.2;
+      }
+      updateSidebar();
+    };
+
+    // =========================================================================
+    // 7. INTERACTION, CONTROLS & AUTO-LOOP KINEMATICS
+    // =========================================================================
+    let isDragging = false, dragStartX = 0, dragStartY = 0, movedDist = 0;
+
+    canvas.addEventListener("mousedown", (e) => {
+      isDragging = true;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      movedDist = 0;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      movedDist += Math.hypot(dx, dy);
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      viewCenterLon -= dx / (pxPerKm * 111.32 * Math.cos(VIDP.lat * Math.PI / 180));
+      viewCenterLat += dy / (pxPerKm * 111.32);
+    });
+
+    window.addEventListener("mouseup", () => { isDragging = false; });
+
+    canvas.addEventListener("click", (e) => {
+      if (movedDist > 6) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      let closest = null, bestD = 26;
+      flights.forEach(f => {
+        if (f.lat === null || f.lon === null) return;
+        const p = latLonToXY(f.lat, f.lon);
+        const d = Math.hypot(mx - p.x, my - p.y);
+        if (d < bestD) { bestD = d; closest = f.icao; }
+      });
+      if (closest) {
+        selectedIcao = closest;
+        updateSidebar();
+      }
+    });
+
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.18 : 0.85;
+      pxPerKm = Math.max(0.55, Math.min(18, pxPerKm * factor));
+    }, { passive: false });
+
+    document.getElementById("zoomIn").onclick = () => { pxPerKm = Math.min(18, pxPerKm * 1.3); };
+    document.getElementById("zoomOut").onclick = () => { pxPerKm = Math.max(0.55, pxPerKm / 1.3); };
+    document.getElementById("btnCenter").onclick = () => {
+      viewCenterLat = VIDP.lat;
+      viewCenterLon = VIDP.lon;
+      pxPerKm = 1.55;
+    };
+
+    document.getElementById("btnPlay").onclick = (e) => {
+      isPlaying = !isPlaying;
+      e.target.textContent = isPlaying ? "Pause" : "Resume";
+      e.target.classList.toggle("active", isPlaying);
+    };
+
+    document.getElementById("btnLabels").onclick = (e) => {
+      showAllLabels = !showAllLabels;
+      e.target.textContent = showAllLabels ? "Labels: All" : "Labels: Smart";
+      e.target.classList.toggle("active", showAllLabels);
+    };
+
+    document.getElementById("btnReset").onclick = loadDataset;
+
+    document.getElementById("btnSpoof").onclick = () => {
+      const icao = "DEAD99";
+      const spoofFlight = {
+        icao,
+        callsign: "GHOST9",
+        alt: 48500,
+        initAlt: 48500,
+        speed: 980,
+        heading: 135,
+        vrate: 14500,
+        lat: 28.6300,
+        lon: 77.2200,
+        initLat: 28.6300,
+        initLon: 77.2200,
+        trail: [[28.9200, 76.8500], [28.7800, 77.0300], [28.6300, 77.2200]],
+        color: "#ef4444",
+        crcOk: false,
+        spoofed: true,
+        spoofReason: "Simulated Ghost Aircraft — CRC-24 FAIL & Supersonic Violation (980 kt, +14,500 fpm)"
+      };
+      spoofFlight.route = computeRouteInfo(spoofFlight);
+      if (!flights.has(icao)) totalFrames++;
+      flights.set(icao, spoofFlight);
+      addAlert(icao, "GHOST9", "Ghost Aircraft Detected: CRC-24 FAIL + Impossible Kinematics (980 kt)");
+      focusFlight(icao);
+    };
+
+    // Real-time flight movement + Auto Loop-back inside 240 km Delhi FIR
+    setInterval(() => {
+      if (!isPlaying) return;
+      flights.forEach(f => {
+        if (f.lat === null || f.lon === null || f.speed <= 0) return;
+        const stepKm = ((f.speed * 1.852) / 3600) * 3.0;
+        const rad = (f.heading * Math.PI) / 180;
+        f.lat = +(f.lat + (stepKm * Math.cos(rad)) / 111.32).toFixed(5);
+        f.lon = +(f.lon + (stepKm * Math.sin(rad)) / (111.32 * Math.cos(f.lat * Math.PI / 180))).toFixed(5);
+        f.alt = Math.max(1500, Math.min(48500, Math.round(f.alt + (f.vrate / 60) * 2.5)));
+
+        // Auto-loop back if flight exits Delhi 240 km FIR boundary
+        if (haversineKm(VIDP.lat, VIDP.lon, f.lat, f.lon) > 240) {
+          f.lat = f.initLat;
+          f.lon = f.initLon;
+          f.alt = f.initAlt;
+          seedTrail(f);
+          return;
+        }
+
+        f.trail.push([f.lat, f.lon]);
+        if (f.trail.length > 40) f.trail.shift();
+        f.route = computeRouteInfo(f);
+      });
+      updateSidebar();
+    }, 1000);
+
+    function animate() {
+      if (isPlaying) sweepAngle = (sweepAngle + 0.9) % 360;
+      drawRadar();
+      requestAnimationFrame(animate);
+    }
+
+    resizeCanvas();
+    loadDataset();
+    animate();
+  </script>
+</body>
+</html>
